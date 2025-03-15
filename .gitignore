@@ -1,0 +1,29 @@
+# Ignore build artifacts
+target/
+*.class
+*.jar
+*.war
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+.project
+.settings/
+.classpath
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Docker volumes
+mysql_data/
+redis_data/
+
+# JMeter results
+results/
+report/
+*.jtl
+
+# Logs
+*.log

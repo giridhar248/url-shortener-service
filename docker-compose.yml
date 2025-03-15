@@ -1,0 +1,158 @@
+# ============================================
+# URL Shortener - Docker Compose Stack
+# ============================================
+# Services: MySQL, Redis, API (x2), Nginx
+# All services include health checks for reliability
+# ============================================
+
+services:
+  # ============================================
+  # MySQL - Persistent Storage
+  # ============================================
+  mysql:
+    image: mysql:8.0
+    container_name: url-shortener-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: urlshortener
+      MYSQL_USER: urlshortener
+      MYSQL_PASSWORD: urlpassword
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpassword"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - url-shortener-network
+    restart: unless-stopped
+
+  # ============================================
+  # Redis - Caching Layer (sub-5ms redirects)
+  # ============================================
+  redis:
+    image: redis:7-alpine
+    container_name: url-shortener-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - url-shortener-network
+    restart: unless-stopped
+
+  # ============================================
+  # API Server - Instance 1
+  # ============================================
+  api-1:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: url-shortener-api-1
+    environment:
+      INSTANCE_ID: node-1
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DB: urlshortener
+      MYSQL_USER: root
+      MYSQL_PASSWORD: rootpassword
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      BASE_URL: http://localhost
+    ports:
+      - "8081:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    networks:
+      - url-shortener-network
+    restart: unless-stopped
+
+  # ============================================
+  # API Server - Instance 2
+  # ============================================
+  api-2:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: url-shortener-api-2
+    environment:
+      INSTANCE_ID: node-2
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DB: urlshortener
+      MYSQL_USER: root
+      MYSQL_PASSWORD: rootpassword
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      BASE_URL: http://localhost
+    ports:
+      - "8082:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    networks:
+      - url-shortener-network
+    restart: unless-stopped
+
+  # ============================================
+  # Nginx - Load Balancer
+  # ============================================
+  nginx:
+    image: nginx:alpine
+    container_name: url-shortener-nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      api-1:
+        condition: service_healthy
+      api-2:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/nginx-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - url-shortener-network
+    restart: unless-stopped
+
+volumes:
+  mysql_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  url-shortener-network:
+    driver: bridge
